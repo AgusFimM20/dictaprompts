@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="DictaPrompts">
+<meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>DictaPrompts</title>
+<style>
+:root{
+  --bg:#f4f3ef; --card:#ffffff; --text:#1b1b1b; --muted:#6d6d6d; --line:#e2e0da;
+  --accent:#d9480f; --ok:#2f9e44; --shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#151515; --card:#212121; --text:#f1f1f1; --muted:#9a9a9a; --line:#333; --shadow:none; }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(96px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:12px 14px;background:var(--bg);border-bottom:1px solid var(--line)}
+header h1{font-size:20px;margin:0;flex:1;display:flex;align-items:center;gap:10px;min-width:0}
+header h1 .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+.net{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.net i{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+.net.off i{background:#e03131}
+
+main{padding:14px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.card{position:relative;text-align:left;border:none;border-radius:18px;background:var(--card);box-shadow:var(--shadow);padding:14px;min-height:118px;display:flex;flex-direction:column;gap:8px;border-top:6px solid var(--c,#868e96)}
+.card .name{font-weight:600;line-height:1.2;word-break:break-word}
+.card .count{font-size:13px;color:var(--muted);margin-top:auto}
+.card .count b{color:var(--c);font-weight:700}
+.card.add{align-items:center;justify-content:center;border:2px dashed var(--line);border-top:2px dashed var(--line);background:transparent;box-shadow:none;color:var(--muted)}
+.logo{width:40px;height:40px;border-radius:12px;background:var(--c,#868e96);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;overflow:hidden;flex:none}
+.logo img{width:100%;height:100%;object-fit:cover}
+.logo.sm{width:32px;height:32px;border-radius:10px;font-size:16px}
+
+.toolbar{display:flex;gap:8px;margin-bottom:14px;position:sticky;top:65px;z-index:4;background:var(--bg);padding:6px 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:none;border-radius:14px;padding:12px 14px;background:var(--text);color:var(--bg);font-weight:600;text-decoration:none;min-height:46px}
+.btn.alt{background:var(--c,var(--accent));color:#fff}
+.btn.ghost{background:var(--card);color:var(--text);border:1px solid var(--line)}
+.btn.danger{background:transparent;color:#e03131;border:1px solid #e0313155}
+.btn.grow{flex:1}
+.btn[disabled]{opacity:.45}
+
+.prompt{display:flex;gap:10px;align-items:flex-start;background:var(--card);border-radius:14px;padding:12px;margin-bottom:10px;box-shadow:var(--shadow);border-left:4px solid var(--c)}
+.chk{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);background:transparent;display:flex;align-items:center;justify-content:center;flex:none;color:transparent}
+.prompt.done .chk{background:var(--ok);border-color:var(--ok);color:#fff}
+.ptext{flex:1;white-space:pre-wrap;word-break:break-word;padding-top:5px;min-height:34px}
+.prompt.done .ptext{text-decoration:line-through;color:var(--muted)}
+.pnum{font-size:12px;color:var(--muted);padding-top:8px}
+.empty{color:var(--muted);text-align:center;padding:40px 10px}
+.foot{display:flex;justify-content:center;margin-top:16px}
+
+#fabbar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%);display:flex;justify-content:center;z-index:6}
+#fab{width:100%;max-width:480px;min-height:56px;border-radius:18px;font-size:17px}
+
+#modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+#modal[hidden]{display:none}
+.sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.sheet h2{margin:0 0 6px;font-size:20px}
+.hint{color:var(--muted);font-size:14px;margin:0 0 12px}
+label.f{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
+input[type=text],input[type=url],textarea,select{width:100%;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:11px 12px}
+textarea{resize:vertical;min-height:90px}
+#dict{min-height:200px}
+.row{display:flex;gap:8px;margin-top:14px}
+.swatches{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sw{width:34px;height:34px;border-radius:50%;border:3px solid transparent}
+.sw.on{border-color:var(--text)}
+input[type=color]{width:40px;height:40px;border:none;background:none;padding:0}
+.check{display:flex;align-items:center;gap:10px;margin-top:12px}
+.check input{width:22px;height:22px}
+.seg{background:var(--card);border-radius:14px;padding:10px;margin-bottom:10px;border-left:5px solid var(--c,#868e96)}
+.seghead{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.seghead .num{font-weight:700;width:22px;text-align:center}
+.seghead select{flex:1;font-weight:600}
+.how{font-size:12px;color:var(--muted);margin:0 0 6px 30px}
+.how.warn{color:#e8590c}
+.rec{background:#e03131 !important;color:#fff !important;border-color:#e03131 !important}
+
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:30;max-width:90vw;font-size:14px;text-align:center}
+#toast[hidden]{display:none}
+#banner{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:25;background:var(--card);border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:14px}
+#banner[hidden]{display:none}
+#banner p{margin:0 0 10px}
+.ver{color:var(--muted);font-size:13px;text-align:center;margin-top:16px}
+</style>
+</head>
+<body>
+<header id="top"></header>
+<main id="main"></main>
+<div id="fabbar"><button id="fab" class="btn"></button></div>
+<div id="modal" hidden></div>
+<div id="banner" hidden></div>
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
