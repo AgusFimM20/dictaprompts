@@ -20,7 +20,8 @@ function fresh() {
       cleanFillers: true,
       voicePunct: true,
       splitOnBlankLine: true,
-      lang: 'es-AR'
+      lang: 'es-AR',
+      improve: true
     }
   };
 }
@@ -181,10 +182,76 @@ function analyze(text, ctxId) {
       else if (prev) { r.folderId = prev.folderId; r.how = 'prev'; }
     }
     r.text = cleanText(r.text);
+    r.improved = S.settings.improve ? improve(r.text) : '';
+    r.use = r.improved ? 'improved' : 'original';
     prev = r;
     return r;
   }).filter(r => norm(r.text));
 }
+
+/* ---------- Mejora de prompts (reglas locales, sin IA) ---------- */
+const TYPE_RULES = [
+  ['code', /\b(codigo|bug|error|errores|funcion|componente|boton|css|html|javascript|api|endpoint|base de datos|deploy|pantalla|pagina|web|app|script|arregla|refactor|test|formulario|login|header|footer|carrito)\b/,
+    'Revisá el código actual antes de cambiar algo, mantené el estilo que ya tiene y al final listá qué archivos modificaste.'],
+  ['writing', /\b(escribi|escribime|redacta|post|articulo|mail|correo|texto|copy|guion|caption|newsletter|descripcion)\b/,
+    'Si no te indiqué tono o extensión, usá un tono claro y directo y una extensión acorde al formato.'],
+  ['analysis', /\b(analiza|compara|investiga|resumi|evalua|revisa|audita)\b/,
+    'Separá los hechos de tus conclusiones y decime de dónde sale cada dato.'],
+  ['ideas', /\b(ideas|sugeri|sugerime|propone|proponeme|opciones|alternativas)\b/,
+    'Dame varias opciones con pros y contras de cada una y decime cuál elegirías.']
+];
+const CONSTRAINT_RE = /^(que sea|que tenga|que no|que use|que este|que quede|sin |no |nunca |siempre |maximo|minimo|como maximo|como minimo|tiene que|tienen que|debe |deben |usa |usando |en espanol|en ingles|con tono|tono |formato |extension )/;
+const QUESTION_RE = /^(que |como |por que |cual |cuales |cuando |donde |cuanto |cuantos |conviene |se puede |es posible )/;
+const VAGUE_RE = /\b(eso|esto|aquello|lo de antes|lo mismo|como antes|lo que hablamos|lo que te dije|lo otro)\b/;
+
+function splitItems(text) {
+  let t = String(text || '')
+    .replace(/([.!?])\s+/g, '$1\u0000').replace(/\n+/g, '\u0000')
+    .replace(/(?:,?\s*\by\s+|,\s*)(?:tambi[eé]n|adem[aá]s|despu[eé]s|luego|aparte)\s*,?\s+/gi, '\u0000')
+    .replace(/(?:^|[\s,;\u0000])(?:otra cosa|por otro lado|por [uú]ltimo|finalmente|y otra cosa)\s*[,:]?\s*/gi, '\u0000');
+  return t.split('\u0000').map(x => x
+    .replace(/^[\s,;:\-]+/, '')
+    .replace(/^(?:y\s+)?(?:tambi[eé]n|adem[aá]s|despu[eé]s|luego|aparte|bueno|entonces)\s*,?\s+/i, '')
+    .replace(/^y\s+/i, '')
+    .trim()).filter(x => norm(x).length > 1);
+}
+const cap = x => x.replace(/^./, c => c.toUpperCase());
+const endDot = x => { x = x.replace(/[\s,;:]+$/, ''); return /[\p{L}\p{N})]$/u.test(x) ? x + '.' : x; };
+
+function improve(text) {
+  const items = splitItems(text);
+  if (!items.length) return '';
+  const tasks = [], reqs = [], qs = [];
+  for (const it of items) {
+    const n = norm(it) + ' ';
+    const clean = endDot(cap(it.replace(/[.]+$/, '').trim()));
+    if (/\?\s*$/.test(it) || (QUESTION_RE.test(n) && !/^que (sea|tenga|no|use|este|quede)/.test(n))) qs.push(cap(it.replace(/^¿/, '¿')));
+    else if (CONSTRAINT_RE.test(n) && tasks.length) reqs.push(clean);
+    else tasks.push(clean);
+  }
+  if (!tasks.length && reqs.length) tasks.push(reqs.shift());
+  const all = norm(text);
+  const tips = [];
+  for (const [type, re, tip] of TYPE_RULES) {
+    if (!re.test(all)) continue;
+    if (type === 'analysis' && tips.length) continue;
+    if (type === 'writing' && /\b(tono|palabras|caracteres|lineas|parrafos)\b/.test(all)) continue;
+    tips.push(tip);
+    if (tips.length === 2) break;
+  }
+  if (tasks.length > 1) tips.push('Resolvé las tareas en orden y avisame si alguna depende de otra.');
+  tips.push(VAGUE_RE.test(all)
+    ? 'Si alguna referencia no queda clara, preguntame antes de avanzar.'
+    : 'Si te falta información para hacerlo bien, preguntame antes de empezar.');
+  const out = [];
+  if (tasks.length === 1) out.push('Tarea:\n' + tasks[0]);
+  else if (tasks.length) out.push('Tareas:\n' + tasks.map((x, i) => (i + 1) + '. ' + x).join('\n'));
+  if (reqs.length) out.push('Requisitos:\n' + reqs.map(x => '- ' + x).join('\n'));
+  if (qs.length) out.push('Preguntas:\n' + qs.map(x => '- ' + x).join('\n'));
+  out.push('Indicaciones:\n' + tips.map(x => '- ' + x).join('\n'));
+  return out.join('\n\n');
+}
+const versionOf = p => (p.use === 'improved' && p.improved) ? p.improved : p.text;
 
 function needsConfirm(results, ctxId) {
   if (S.settings.alwaysConfirm) return true;
@@ -208,7 +275,7 @@ function commit(results) {
       }
       fid = created[k];
     }
-    S.prompts.push({ id: uid(), folderId: fid, text: r.text.trim(), done: false, createdAt: base + i });
+    S.prompts.push({ id: uid(), folderId: fid, text: r.text.trim(), improved: r.improved || '', use: r.improved ? (r.use || 'improved') : 'original', done: false, createdAt: base + i });
   });
   save();
   return results.length;
@@ -220,13 +287,17 @@ function newFolder(name) {
 
 function buildCopy(fid) {
   const f = getFolder(fid), items = pendingOf(fid);
-  const parts = items.map((p, i) => (f.numbered ? (i + 1) + '. ' : '') + p.text);
-  const pre = (f.prefix || '').trim();
-  return (pre ? pre + '\n\n' : '') + parts.join('\n\n');
+  const blocks = items.map(versionOf);
+  const multi = blocks.some(b => b.includes('\n'));
+  const parts = blocks.map((b, i) => f.numbered || (multi && blocks.length > 1)
+    ? (b.includes('\n') ? 'Prompt ' + (i + 1) + ':\n' + b : (i + 1) + '. ' + b) : b);
+  let pre = (f.prefix || '').trim();
+  if (!pre && f.id !== 'inbox' && items.some(p => p.use === 'improved' && p.improved)) pre = 'Proyecto: ' + f.name + '.';
+  return (pre ? pre + '\n\n' : '') + parts.join(multi ? '\n\n---\n\n' : '\n\n');
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { analyze, splitSegments, cleanText, findExplicit, commit, buildCopy, needsConfirm, get S() { return S; }, set S(v) { S = v; }, fresh, newFolder };
+  module.exports = { improve, splitItems, analyze, splitSegments, cleanText, findExplicit, commit, buildCopy, needsConfirm, get S() { return S; }, set S(v) { S = v; }, fresh, newFolder };
 }
 
 /* ---------- Interfaz ---------- */
@@ -296,13 +367,13 @@ function render() {
       <h1>${logoHTML(f, 'sm')}<span class="t">${esc(f.name)}</span></h1>${net}
       ${f.id !== 'inbox' ? `<button class="icon-btn" data-act="edit-folder" data-id="${f.id}">${ICON.edit}</button>` : ''}`;
     renderFolder(f);
-    $('#fab').innerHTML = ICON.mic + ' Dictar en ' + esc(f.name);
+    $('#fab').innerHTML = ICON.mic + ' Dictar o escribir en ' + esc(f.name);
   } else {
     $('#top').innerHTML = `<h1><span class="t">DictaPrompts</span></h1>${net}
       <button class="icon-btn" data-act="update" aria-label="Actualizar">${ICON.refresh}</button>
       <button class="icon-btn" data-act="settings" aria-label="Ajustes">${ICON.gear}</button>`;
     renderHome();
-    $('#fab').innerHTML = ICON.mic + ' Dictar';
+    $('#fab').innerHTML = ICON.mic + ' Dictar o escribir';
   }
 }
 
@@ -329,7 +400,10 @@ function renderFolder(f) {
     ${list.length ? list.map(p => `
       <div class="prompt ${p.done ? 'done' : ''}" style="--c:${esc(f.color)}">
         <button class="chk" data-act="toggle" data-id="${p.id}" aria-label="Marcar como pasado">${ICON.check}</button>
-        <div class="ptext" data-act="edit-prompt" data-id="${p.id}">${esc(p.text)}</div>
+        <div class="pbody">
+          <div class="ptext" data-act="edit-prompt" data-id="${p.id}">${esc(versionOf(p))}</div>
+          ${p.improved ? `<button class="vtoggle" data-act="swap" data-id="${p.id}">${p.use === 'improved' ? 'Mejorada · ver la mía' : 'La mía · ver mejorada'}</button>` : ''}
+        </div>
         ${p.done ? '' : `<span class="pnum">${++n}</span>`}
       </div>`).join('') : '<p class="empty">No hay prompts en esta carpeta.</p>'}
     ${list.some(p => p.done) ? '<div class="foot"><button class="btn danger" data-act="clear-done">Borrar los pasados</button></div>' : ''}`;
@@ -341,8 +415,8 @@ let rec = null;
 function openDictation() {
   const ctx = view.name === 'folder' ? view.id : null;
   const f = ctx && getFolder(ctx);
-  openModal(`<h2>${f ? 'Dictar en ' + esc(f.name) : 'Dictar'}</h2>
-    <p class="hint">Tocá el texto y usá el micrófono del teclado (en iPhone recientes funciona sin internet). Decí "nuevo prompt" para separar y "carpeta" + nombre para elegir destino.</p>
+  openModal(`<h2>${f ? 'Dictar o escribir en ' + esc(f.name) : 'Dictar o escribir'}</h2>
+    <p class="hint">Escribí, pegá o usá el micrófono del teclado (en iPhone recientes funciona sin internet). Decí "nuevo prompt" para separar y "carpeta" + nombre para elegir destino.</p>
     <textarea id="dict" placeholder="Carpeta Tienda. Agregá un filtro por precio en el catálogo. Nuevo prompt. Carpeta Blog. Escribí un post sobre...">${esc(S.draft)}</textarea>
     <div class="row">
       ${SR ? `<button class="btn ghost" id="micbtn">${ICON.mic} Dictado Safari</button>` : ''}
@@ -409,6 +483,12 @@ function renderConfirm() {
           <select data-i="${i}" class="segsel">${folderOptions(r.folderId, extra)}</select>
           <button class="icon-btn" data-act="seg-del" data-i="${i}" aria-label="Quitar">✕</button></div>
         <p class="how ${HOW[r.how][1]}">${HOW[r.how][0]}</p>
+        ${r.improved ? `<div class="seg-tabs">
+            <button class="${r.use === 'improved' ? 'on' : ''}" data-act="seg-use" data-i="${i}" data-v="improved">Mejorada</button>
+            <button class="${r.use !== 'improved' ? 'on' : ''}" data-act="seg-use" data-i="${i}" data-v="original">La mía</button></div>
+          <p class="vlabel">Versión mejorada${r.use === 'improved' ? ' (se va a copiar esta)' : ''}</p>
+          <div class="impr" id="impr-${i}">${esc(r.improved)}</div>
+          <p class="vlabel">Tu versión${r.use !== 'improved' ? ' (se va a copiar esta)' : ''}. Si la editás, la mejorada se actualiza.</p>` : ''}
         <textarea class="segtext" data-i="${i}">${esc(r.text)}</textarea>
       </div>`).join('')}
     <div class="row"><button class="btn ghost" data-act="back-dict">Volver</button>
@@ -424,7 +504,11 @@ function renderConfirm() {
     pendingResults[i].folderId = sel.value;
     sel.closest('.seg').style.setProperty('--c', colorOf(sel.value));
   }));
-  document.querySelectorAll('.segtext').forEach(ta => ta.addEventListener('input', () => { pendingResults[+ta.dataset.i].text = ta.value; }));
+  document.querySelectorAll('.segtext').forEach(ta => ta.addEventListener('input', () => {
+    const r = pendingResults[+ta.dataset.i];
+    r.text = ta.value;
+    if (r.improved) { r.improved = improve(cleanText(ta.value)); const box = $('#impr-' + ta.dataset.i); if (box) box.textContent = r.improved; }
+  }));
 }
 
 /* -- carpetas -- */
@@ -446,7 +530,7 @@ function editFolder(id) {
       <input type="url" id="furl" value="${esc(f.chatUrl)}" placeholder="https://claude.ai/chat/...">
       <label class="f">Otros nombres o palabras clave (separadas por coma)</label>
       <input type="text" id="fkw" value="${esc((f.keywords || []).join(', '))}" placeholder="tienda, ecommerce, catálogo">
-      <label class="f">Texto fijo que va antes de los prompts al copiar (opcional)</label>
+      <label class="f">Contexto del proyecto: va antes de los prompts al copiar (opcional)</label>
       <textarea id="fpre" placeholder="Contexto del proyecto...">${esc(f.prefix)}</textarea>
       <label class="check"><input type="checkbox" id="fnum" ${f.numbered ? 'checked' : ''}> Numerar los prompts al copiar</label>
       <div class="row">${isNew ? '' : '<button class="btn danger" data-act="del-folder">Borrar</button>'}
@@ -497,12 +581,22 @@ function editFolder(id) {
 function editPrompt(id) {
   const p = S.prompts.find(x => x.id === id); if (!p) return;
   openModal(`<h2>Editar prompt</h2>
-    <textarea id="ptext" style="min-height:160px">${esc(p.text)}</textarea>
+    <label class="f">Tu versión</label>
+    <textarea id="ptext" style="min-height:120px">${esc(p.text)}</textarea>
+    <label class="f">Versión mejorada <button class="vtoggle" id="pregen" type="button">Regenerar desde la mía</button></label>
+    <textarea id="pimpr" style="min-height:200px" placeholder="Vacío: se usa tu versión">${esc(p.improved || '')}</textarea>
+    <label class="f">Al copiar usar</label>
+    <select id="puse"><option value="improved" ${p.use === 'improved' ? 'selected' : ''}>Versión mejorada</option><option value="original" ${p.use !== 'improved' ? 'selected' : ''}>Mi versión</option></select>
     <label class="f">Carpeta</label><select id="pfolder">${[INBOX, ...S.folders].map(f => `<option value="${f.id}" ${f.id === p.folderId ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select>
     <div class="row"><button class="btn danger" id="pdel">Borrar</button>
       <button class="btn ghost" data-act="close">Cancelar</button>
       <button class="btn grow" id="psave">Guardar</button></div>`);
-  $('#psave').addEventListener('click', () => { p.text = $('#ptext').value.trim(); p.folderId = $('#pfolder').value; save(); closeModal(); render(); });
+  $('#pregen').addEventListener('click', () => { $('#pimpr').value = improve(cleanText($('#ptext').value)); });
+  $('#psave').addEventListener('click', () => {
+    p.text = $('#ptext').value.trim(); p.improved = $('#pimpr').value.trim();
+    p.use = p.improved ? $('#puse').value : 'original';
+    p.folderId = $('#pfolder').value; save(); closeModal(); render();
+  });
   $('#pdel').addEventListener('click', () => { if (!confirm('¿Borrar este prompt?')) return; S.prompts = S.prompts.filter(x => x.id !== id); save(); closeModal(); render(); });
 }
 
@@ -514,6 +608,7 @@ function openSettings() {
     <input type="text" id="ssplit" value="${esc(st.splitWords.join(', '))}">
     <label class="f">Palabras de comando de carpeta (después va el nombre)</label>
     <input type="text" id="sfold" value="${esc(st.folderWords.join(', '))}">
+    <label class="check"><input type="checkbox" id="simpr" ${st.improve ? 'checked' : ''}> Armar versión mejorada de cada prompt</label>
     <label class="check"><input type="checkbox" id="sconf" ${st.alwaysConfirm ? 'checked' : ''}> Pedir confirmación siempre</label>
     <label class="check"><input type="checkbox" id="sfill" ${st.cleanFillers ? 'checked' : ''}> Quitar muletillas (eh, mmm) y palabras repetidas</label>
     <label class="check"><input type="checkbox" id="spunct" ${st.voicePunct ? 'checked' : ''}> Convertir "coma", "punto y aparte", "dos puntos"</label>
@@ -528,7 +623,7 @@ function openSettings() {
   $('#ssave').addEventListener('click', () => {
     Object.assign(st, {
       splitWords: list($('#ssplit').value), folderWords: list($('#sfold').value),
-      alwaysConfirm: $('#sconf').checked, cleanFillers: $('#sfill').checked,
+      alwaysConfirm: $('#sconf').checked, improve: $('#simpr').checked, cleanFillers: $('#sfill').checked,
       voicePunct: $('#spunct').checked, splitOnBlankLine: $('#sblank').checked,
       lang: $('#slang').value.trim() || 'es-AR'
     });
@@ -603,6 +698,8 @@ document.addEventListener('click', e => {
     case 'seg-del': pendingResults.splice(+el.dataset.i, 1); pendingResults.length ? renderConfirm() : openDictation(); break;
     case 'toggle': { const p = S.prompts.find(x => x.id === id); p.done = !p.done; save(); render(); break; }
     case 'edit-prompt': editPrompt(id); break;
+    case 'swap': { const p = S.prompts.find(x => x.id === id); p.use = p.use === 'improved' ? 'original' : 'improved'; save(); render(); break; }
+    case 'seg-use': pendingResults[+el.dataset.i].use = el.dataset.v; renderConfirm(); break;
     case 'clear-done':
       if (confirm('¿Borrar los prompts ya pasados de esta carpeta?')) { S.prompts = S.prompts.filter(p => !(p.folderId === view.id && p.done)); save(); render(); }
       break;

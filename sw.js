@@ -1,5 +1,5 @@
 /* Cada vez que subas cambios, subí este número. El botón Actualizar de la app lo detecta. */
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const CACHE = 'dictaprompts-' + VERSION;
 const ASSETS = ['./', './app.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
